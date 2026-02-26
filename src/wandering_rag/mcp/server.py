@@ -2,6 +2,7 @@ import logging
 import uuid
 import datetime
 import hashlib
+import os
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, List, Optional
 import qdrant_client.conversions.common_types
@@ -11,6 +12,7 @@ from mcp.server import Server
 from mcp.server.fastmcp import Context, FastMCP
 
 from wandering_rag.vector_store import QdrantStore, VectorDoc, VectorDocSourceType
+from wandering_rag.vector_store.memory_store import MemoryStore
 from wandering_rag.embeddings.factory import create_embedding_provider, EmbeddingProvider
 from wandering_rag.mcp.settings import *
 
@@ -30,16 +32,32 @@ async def server_lifespan(server: Server) -> AsyncIterator[dict]:  # noqa
         # some more providers in the future. Currently, only FastEmbed is supported.
         embedding_provider = create_embedding_provider()
 
-        async with QdrantStore(vector_size=embedding_provider.get_dimension()) as qdrant_store:
-            logger.info(
-                f"Using embedding provider {type(embedding_provider)} with "
-                f"model {embedding_provider.get_model_name()}"
-            )
+        # Use MemoryStore if QDRANT_USE_MEMORY is set, otherwise use QdrantStore
+        use_memory = os.environ.get("QDRANT_USE_MEMORY", "false").lower() == "true"
+        
+        if use_memory:
+            logger.info("Using in-memory vector store for testing")
+            async with MemoryStore(vector_size=embedding_provider.get_dimension()) as qdrant_store:
+                logger.info(
+                    f"Using embedding provider {type(embedding_provider)} with "
+                    f"model {embedding_provider.get_model_name()}"
+                )
 
-            yield {
-                "embedding_provider": embedding_provider,
-                "qdrant_store": qdrant_store,
-            }
+                yield {
+                    "embedding_provider": embedding_provider,
+                    "qdrant_store": qdrant_store,
+                }
+        else:
+            async with QdrantStore(vector_size=embedding_provider.get_dimension()) as qdrant_store:
+                logger.info(
+                    f"Using embedding provider {type(embedding_provider)} with "
+                    f"model {embedding_provider.get_model_name()}"
+                )
+
+                yield {
+                    "embedding_provider": embedding_provider,
+                    "qdrant_store": qdrant_store,
+                }
     except Exception as e:
         logger.exception(e)
         raise e
@@ -129,7 +147,7 @@ async def find(
             last_modified_after=last_modified_after,
         )
 
-        qd: QdrantStore = ctx.request_context.lifespan_context[
+        qd = ctx.request_context.lifespan_context[
             "qdrant_store"
         ]
 

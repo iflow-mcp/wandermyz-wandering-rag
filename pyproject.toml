@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "wandering-rag"
+name = "iflow-mcp_wandermyz-wandering-rag"
 version = "0.1.0"
 description = "Wandering RAG CLI tool"
 readme = "README.md"
